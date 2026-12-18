@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "streaming-data-pipeline"
+version = "0.1.0"
+description = "Temperature sensor streaming pipeline for a university project"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "confluent-kafka>=2.5,<3",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+verify = ["pandas>=2.2,<4"]
+dev = ["pytest>=8,<10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
