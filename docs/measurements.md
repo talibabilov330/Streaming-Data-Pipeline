@@ -104,6 +104,17 @@ Three sequential trials per size on a shared machine provide a local reference.
 Short runs are sensitive to scheduling and cache effects. The median does
 not establish sustained capacity, a scaling law or performance on a cluster.
 
+## Potential improvements
+
+Profile database statement time, transaction commit time and Kafka offset
+commit time separately. Repeat the trials in randomized order and record
+CPU, memory and disk latency alongside throughput. Then compare the current
+baseline with small bounded batches and a working set containing only open
+windows. Any batching experiment should rerun the five crash checks and
+independent verification before comparing rates. These experiments have
+not been measured here.
+
+
 ## Reproduction (PowerShell)
 
 From the project root use a private .env configured as described in the

@@ -1,40 +1,96 @@
 # Streaming Data Pipeline
 
-Talib Abilov
-M2026200726
+| Student | Value |
+| --- | --- |
+| Full name | Talib Abilov |
+| Student ID | M2026200726 |
+| Student ID modulo 3 | 0 |
+| Tumbling window | 30 seconds |
+| Allowed lateness | 10 seconds |
 
-This university project replays temperature readings through Apache Kafka
-(KRaft), aggregates them in Python and stores results in PostgreSQL. An independent
-Pandas script verifies the results.
+This project simulates temperature sensors, replays out-of-order readings
+through Apache Kafka and stores per-sensor counts and averages in PostgreSQL.
+A separate Pandas program recomputes the results from the saved input.
 
-Student ID modulo 3 is 0. Each sensor uses 30-second tumbling windows in UTC
-event time with 10 seconds of allowed lateness.
+[Design decisions](docs/design.md) · [Measurements](docs/measurements.md) · [Assignment checklist](docs/checklist.md)
 
-## Docker setup (PowerShell)
+## Architecture
 
-Start Docker Desktop with Linux containers. From the project root, create
-a local configuration once. Set POSTGRES_PASSWORD to a unique random value
-in .env before starting the services. Keep the file private.
+```mermaid
+flowchart LR
+    S[Seeded simulator] --> G[generated.jsonl]
+    S --> F[Delay and corrupt selected readings]
+    F --> R[replay.jsonl]
+    R --> P[Python producer]
+    P --> K[Kafka KRaft / 3 partitions]
+    K --> C[Consumer and validator]
+    C --> W[Event-time windows]
+    W --> DB[(PostgreSQL 17)]
+    C -->|Invalid records and checkpoints| DB
+    DB -->|After commit| O[Commit Kafka offset]
+    O --> K
+    R --> V[Independent Pandas verifier]
+    DB --> V
+```
+
+Python 3.12 runs the simulator, confluent-kafka clients, manual aggregation,
+Psycopg 3 persistence and Pandas checks. Docker Compose runs Kafka 3.9.1
+in KRaft mode and PostgreSQL 17. Pytest and GitHub Actions cover regression tests.
+
+## Quick start
+
+Install Docker Desktop with Linux containers or Docker Engine with Compose v2.
+The examples use PowerShell from the repository root. The Docker path requires
+no host Python installation. Use a fresh Compose project for each experiment.
+For an existing checkout with prior runs, use the isolated setup under
+[Integration and crash tests](#integration-and-crash-tests-powershell).
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-# Edit .env if the password is blank.
+```
+
+Set a private, nonempty `POSTGRES_PASSWORD` in the ignored `.env`.
+For a quick run set `PLAYBACK_SPEED=0`. This changes pacing only. At the
+default 1×, publishing the default 600 messages takes about ten minutes.
+Keep the other defaults for the reference results. On native Linux give
+container UID 10001 write access to the host replay directory.
+
+```powershell
 docker compose config --quiet
-docker compose up -d --build
+docker compose up -d
+docker compose wait producer consumer
 docker compose ps -a
 docker compose logs migrate producer consumer
 ```
 
-Use `docker compose up` for attached logs. Expect healthy kafka and postgres
-services and a migrate container that exits with code 0 after COMMIT.
-The one-shot migration waits for PostgreSQL and runs even on an existing
-database. To rerun it or inspect tables, use
+`docker compose up` runs the same stack with attached logs. On a fresh
+installation Compose builds the shared application image. After editing
+Python sources, use `docker compose up --build` in a fresh experiment.
+Expect healthy Kafka and PostgreSQL and exit code 0 from migrate, producer
+and consumer. A successful default replay has 579 accepted readings,
+15 late readings, six dead letters, 120 closed windows and three completed
+partitions. The next offsets are 201 on each partition. Verify with
 
 ```powershell
-docker compose run --rm migrate
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt"'
-docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+docker compose build tools
+docker compose run --rm --no-deps tools
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 --describe --group temperature-processor
 ```
+
+Use your configured group in the last command if it differs. Expect zero
+mismatches and zero lag. Stop with `docker compose stop`. A second full
+startup can append another replay, so restart only the consumer for recovery.
+
+## Configuration and storage
+
+Compose reads `.env`. Set `POSTGRES_DB`, `POSTGRES_USER` and
+`POSTGRES_PASSWORD` before initializing a fresh volume. A local SQL client
+uses those credentials and the host endpoint below. Containers receive
+their connection settings from Compose. `REPLAY_HOST_DIR` defaults to
+`./data/replays`. `KAFKA_GROUP_ID` defaults to `temperature-processor`.
+The assigned window and lateness constants live in `simulator.py` and the
+SQL constraints. WINDOW_SECONDS and ALLOWED_LATENESS_SECONDS in .env
+document the assignment and do not override those constants.
 
 | Service | Inside Compose | Host default |
 | --- | --- | --- |
@@ -76,71 +132,6 @@ and checkpoint in the same transaction before committing Kafka offsets.
 Keys alone cannot prevent double counting on an unconditional aggregate update.
 The SQL checks assume the assigned 30/10 settings. Changing these values
 requires a schema migration.
-
-### Python image
-
-The shared image installs runtime dependencies and prints the Python version.
-Compose overrides the image entrypoint to run the producer and consumer.
-
-```powershell
-docker build -t streaming-pipeline:local .
-docker run --rm streaming-pipeline:local python -c "import confluent_kafka, psycopg, streaming_pipeline"
-```
-
-## Transactional consumer and recovery
-
-Start the complete stack with `docker compose up --build`. For an
-unthrottled local run, set PLAYBACK_SPEED=0 in .env first. At 1x the
-default 600 readings take about ten minutes to publish. Kafka and PostgreSQL
-remain running. Use `docker compose ps -a` and `docker compose logs consumer`
-to verify exit code 0 and the final replay_complete log. For a fresh default
-run, the three next offsets should each be 201.
-
-The consumer runs `python -m streaming_pipeline.consumer` from the same image
-as the producer. Compose waits for broker and database health, migration
-success and producer startup. The consumer waits for all three topic leaders.
-KAFKA_GROUP_ID defaults to temperature-processor. Use a dedicated group.
-The consumer reads KAFKA_BOOTSTRAP_SERVERS, KAFKA_TOPIC and libpq variables
-PGHOST, PGDATABASE, PGUSER and PGPASSWORD supplied by Compose.
-
-### Transaction and offset ordering
-
-1. Manually assign unfinished partitions to one process. A PostgreSQL session
-   advisory lock prevents a second cooperating consumer using the same schema.
-   Automatic Kafka commits and automatic offset storage are disabled.
-2. Require contiguous offsets within each partition. Older offsets are already
-   covered by the durable checkpoint. For a new record, open one transaction.
-3. Claim a valid UUID and Kafka coordinates in processed_events. A duplicate
-   advances only the checkpoint. New readings update changed window counts,
-   sums and closure flags or create a late_events row. Invalid messages go to
-   dead_letters, keyed by coordinates. Republishing invalid bytes at a new
-   offset creates a distinct row. Markers finalize only their partition.
-4. Write next offset, maximum event time, watermark and completion flag to
-   consumer_state in that transaction. The expected previous offset protects
-   against stale updates. Adopt the candidate snapshot only after COMMIT.
-5. Commit offset + 1 synchronously for that partition. A failed database
-   transaction never triggers a Kafka commit. On database disconnect, uncertain
-   commit or Kafka commit failure the process stops. Restart just the consumer
-   with `docker compose run --rm --no-deps consumer` while services are healthy.
-
-At restart, restore all aggregates and partition checkpoints. Check the
-group offsets and retained Kafka offset ranges before any repair. If Kafka
-lags, commit the verified database position and resume there. This includes
-a crash on the final marker. Completed partitions need no further polling.
-If Kafka is ahead, a checkpoint is outside retention or offsets have gaps,
-stop and investigate the topic and database pairing. Never silently skip data.
-A missing end marker leaves the consumer waiting.
-
-Kafka delivery is **at least once**. PostgreSQL effects are idempotent under
-these assumptions. One non-compacted, append-only replay topic with contiguous
-offsets, fixed sensor routing, stable UUIDs, a dedicated consumer group and
-a matching database schema belong to one experiment. Keep the topic and
-database together across restarts. Never recreate a topic under an existing
-checkpoint. An existing Phase 3 topic may already contain a complete replay.
-Starting the producer again appends another stream after the
-markers. The consumer stops at the first valid end on each partition.
-For a separate experiment use a new Compose project with fresh volumes,
-different host ports, a separate REPLAY_HOST_DIR and a fresh group.
 
 ## Simulate and replay
 
@@ -184,10 +175,7 @@ or replica count fail initialization. Avoid manually changing the layout.
 `data/replays/replay.jsonl` holds publish order. Each line is a JSON object
 with `key`, `partition`, `payload` and diagnostic `kind`. Decode the outer JSON
 once and encode the payload string directly as UTF-8 to recover the bytes.
-Do not reserialize the inner JSON. For Pandas use
-`pd.read_json(path, lines=True, convert_dates=False)` and retain row order.
-Independently validate payloads and track partition timestamps instead of
-using fault labels as ground truth. Kafka only guarantees order within a
+The verifier parses the raw JSON and ignores fault labels. Kafka only guarantees order within a
 partition. Producer idempotence protects retries within a session. Explicit
 replays can deliver the same IDs again.
 
@@ -215,50 +203,10 @@ docker compose run --rm --no-deps producer generate
 Get-FileHash data/replays/*.jsonl
 docker compose run --rm --no-deps producer generate
 Get-FileHash data/replays/*.jsonl
-# Publish the saved input without regenerating it
-docker compose run --rm producer publish
-# Unthrottled replay
-docker compose run --rm -e PLAYBACK_SPEED=0 producer publish
-# Run unit tests after the optional local setup below
-.\.venv\Scripts\python.exe -m pytest tests/unit
+# In a fresh experiment with Kafka running, choose one playback mode
+docker compose run --rm --no-deps producer publish
+docker compose run --rm --no-deps -e PLAYBACK_SPEED=0 producer publish
 ```
-
-## Independent verification and throughput
-
-After the producer and consumer exit successfully, build the optional tools
-image from the local application image. These commands use Docker only.
-
-```powershell
-docker compose build tools
-docker compose run --rm --no-deps tools python -m scripts.verify
-docker compose run --rm --no-deps tools python -m pytest -p no:cacheprovider -q tests/unit
-```
-
-The verifier reads `data/replays/replay.jsonl` in arrival order and queries
-the matching database in a read-only transaction. Use one isolated replay
-starting at offset zero with no records after each partition's end marker.
-The verifier reconstructs the control header from the envelope and ignores
-fault labels. It checks routing, UUIDs, validity, duplicates, partition time
-and late arrivals independently, then groups accepted values with Pandas.
-It reports both summaries and up to 20 mismatch examples. Exit status 0
-means a match. Differences return 1. Window counts and decimal sums must
-match exactly. Averages allow 1e-14 °C for division rounding.
-
-Median consumer throughput was **186.18 data messages/s** for 600 messages
-and **176.33 data messages/s** for 10,000 messages. These rates include malformed and late data messages. The consumer
-timer runs from first delivery through the final marker commit, with the
-backlog already published. All six trials matched the verifier and ended
-with zero lag. See [measurements](docs/measurements.md) for individual
-timings, environment, limitations and isolated reproduction instructions.
-The [machine-readable results](docs/benchmark.json) include replay hashes.
-
-```powershell
-docker compose run --rm --no-deps tools python -m scripts.benchmark --sizes 600 10000 --runs 3 --seed 42
-```
-
-Each trial creates a new topic, group and schema. Use the disposable project
-in the measurements guide to keep the test resources separate.
-
 
 ## Event validation and dead letters
 
@@ -288,41 +236,6 @@ in failure_reason, preserves raw bytes including null versus empty values,
 and returns false for a repeated topic, partition and offset. The first
 row remains unchanged. The caller owns the transaction and subsequent
 offset commit.
-
-### Integration and crash tests (PowerShell)
-
-Run `python -m pytest tests/unit` with local dev and verify dependencies. For live
-checks use a disposable Compose project with default simulation settings
-and unused ports. The following starts an independent broker and database
-and writes under the ignored replay directory. Run these commands together
-in a new PowerShell session. Wait for producer and consumer exit 0.
-
-```powershell
-$env:COMPOSE_PROJECT_NAME = "recovery" + [guid]::NewGuid().ToString("N")
-$env:REPLAY_HOST_DIR = "./data/replays/$env:COMPOSE_PROJECT_NAME"
-$env:POSTGRES_PORT = "25434"
-$env:KAFKA_PORT = "29094"
-$env:PLAYBACK_SPEED = "0"
-docker compose up -d --build
-docker compose wait producer consumer
-docker compose ps -a
-docker compose build tools
-docker compose run --rm --no-deps -e CHECK_REPLAY=1 -e CHECK_RECOVERY=1 tools python -m pytest -p no:cacheprovider -q -s --tb=short tests
-docker compose stop
-```
-
-CHECK_REPLAY compares the saved input with Kafka without committing offsets
-and tests dead letters in a rolled-back temporary table. CHECK_RECOVERY
-creates unique test schemas, topics and groups and leaves them in the test
-volumes for inspection. It requires database schema creation privileges.
-The subprocess failpoint TEST_CRASH_AFTER_DB_COMMIT is disabled by default.
-Tests set it to accepted, late, invalid, end or final to exit with code 86
-after PostgreSQL commits and before Kafka commits. On restart the tests
-compare windows, processed IDs, late events, dead letters and checkpoints
-with an uninterrupted replay, ignoring experiment names and wall-clock
-audit times. The recovery fixture also checks arithmetic with simulator
-labels. The independent Pandas verifier ignores those labels.
-
 
 ## Event-time windows
 
@@ -362,13 +275,129 @@ these fields. The transactional consumer checks event uniqueness
 before applying a reading and adopts the candidate only after database commit.
 This in-memory implementation retains finalized windows for the whole replay.
 
-With the default replay file in place, run the offline checks from the
-project root using the development environment. These checks need no broker
-or database. The replay test skips when the generated file is absent.
+## Transactional consumer and recovery
+
+The consumer runs `python -m streaming_pipeline.consumer` from the same image
+as the producer. Compose waits for broker and database health, migration
+success and producer startup. The consumer waits for all three topic leaders.
+KAFKA_GROUP_ID defaults to temperature-processor. Use a dedicated group.
+The consumer reads KAFKA_BOOTSTRAP_SERVERS, KAFKA_TOPIC and libpq variables
+PGHOST, PGDATABASE, PGUSER and PGPASSWORD supplied by Compose.
+
+### Transaction and offset ordering
+
+1. Manually assign unfinished partitions to one process. A PostgreSQL session
+   advisory lock prevents a second cooperating consumer using the same schema.
+   Automatic Kafka commits and automatic offset storage are disabled.
+2. Require contiguous offsets within each partition. Older offsets are already
+   covered by the durable checkpoint. For a new record, open one transaction.
+3. Claim a valid UUID and Kafka coordinates in processed_events. A duplicate
+   advances only the checkpoint. New readings update changed window counts,
+   sums and closure flags or create a late_events row. Invalid messages go to
+   dead_letters, keyed by coordinates. Republishing invalid bytes at a new
+   offset creates a distinct row. Markers finalize only their partition.
+4. Write next offset, maximum event time, watermark and completion flag to
+   consumer_state in that transaction. The expected previous offset protects
+   against stale updates. Adopt the candidate snapshot only after COMMIT.
+5. Commit offset + 1 synchronously for that partition. A failed database
+   transaction never triggers a Kafka commit. On database disconnect, uncertain
+   commit or Kafka commit failure the process stops. Restart just the consumer
+   with `docker compose run --rm --no-deps consumer` while services are healthy.
+
+At restart, restore all aggregates and partition checkpoints. Check the
+group offsets and retained Kafka offset ranges before any repair. If Kafka
+lags, commit the verified database position and resume there. This includes
+a crash on the final marker. Completed partitions need no further polling.
+If Kafka is ahead, a checkpoint is outside retention or offsets have gaps,
+stop and investigate the topic and database pairing. Never silently skip data.
+A missing end marker leaves the consumer waiting.
+
+Kafka delivery is **at least once**. PostgreSQL effects are idempotent under
+these assumptions. One non-compacted, append-only replay topic with contiguous
+offsets, fixed sensor routing, stable UUIDs, a dedicated consumer group and
+a matching database schema belong to one experiment. Keep the topic and
+database together across restarts. Never recreate a topic under an existing
+checkpoint. Starting the producer again appends another stream after the
+markers. The consumer stops at the first valid end on each partition.
+For a separate experiment use a new Compose project with fresh volumes,
+different host ports, a separate REPLAY_HOST_DIR and a fresh group.
+
+## Independent verification and throughput
+
+After the producer and consumer exit successfully, build the optional tools
+image from the local application image. These commands use Docker only.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -s tests/unit tests/integration/test_window_replay.py
+docker compose build tools
+docker compose run --rm --no-deps tools python -m scripts.verify
+docker compose run --rm --no-deps tools python -m pytest -p no:cacheprovider -q tests/unit
 ```
+
+The verifier reads `data/replays/replay.jsonl` in arrival order and queries
+the matching database in a read-only transaction. Use one isolated replay
+starting at offset zero with no records after each partition's end marker.
+The verifier reconstructs the control header from the envelope and ignores
+fault labels. It checks routing, UUIDs, validity, duplicates, partition time
+and late arrivals independently, then groups accepted values with Pandas.
+It reports both summaries and up to 20 mismatch examples. Exit status 0
+means a match. Differences return 1. Window counts and decimal sums must
+match exactly. Averages allow 1e-14 °C for division rounding.
+
+Median consumer throughput was **186.18 data messages/s** for 600 messages
+and **176.33 data messages/s** for 10,000 messages. These rates include malformed and late data messages. The consumer
+timer runs from first delivery through the final marker commit, with the
+backlog already published. All six trials matched the verifier and ended
+with zero lag. See [measurements](docs/measurements.md) for individual
+timings, environment, limitations and isolated reproduction instructions.
+The [machine-readable results](docs/benchmark.json) include replay hashes.
+
+```powershell
+docker compose run --rm --no-deps tools python -m scripts.benchmark --sizes 600 10000 --runs 3 --seed 42
+```
+
+Each trial creates a new topic, group and schema. Use the disposable project
+in the measurements guide to keep the test resources separate.
+
+
+## Tests
+
+### Integration and crash tests (PowerShell)
+
+The pull request and main-branch workflow runs `python -m pytest -q tests/unit`
+with Python 3.12 and read-only repository permissions, without services. For live
+checks use a disposable Compose project with default simulation settings
+and unused ports. The following starts an independent broker and database
+and writes under the ignored replay directory. Run these commands together
+in a new PowerShell session. Wait for producer and consumer exit 0.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = "recovery" + [guid]::NewGuid().ToString("N")
+$env:REPLAY_HOST_DIR = "./data/replays/$env:COMPOSE_PROJECT_NAME"
+$env:POSTGRES_PORT = "25434"
+$env:KAFKA_PORT = "29094"
+$env:PLAYBACK_SPEED = "0"
+docker compose build producer
+docker compose up -d
+docker compose wait producer consumer
+docker compose ps -a
+docker compose build tools
+docker compose run --rm --no-deps tools
+docker compose run --rm --no-deps -e CHECK_REPLAY=1 -e CHECK_RECOVERY=1 tools python -m pytest -p no:cacheprovider -q -s --tb=short tests
+docker compose stop
+```
+
+CHECK_REPLAY compares the saved input with Kafka without committing offsets
+and tests dead letters in a rolled-back temporary table. CHECK_RECOVERY
+creates unique test schemas, topics and groups and leaves them in the test
+volumes for inspection. It requires database schema creation privileges.
+The subprocess failpoint TEST_CRASH_AFTER_DB_COMMIT is disabled by default.
+Tests set it to accepted, late, invalid, end or final to exit with code 86
+after PostgreSQL commits and before Kafka commits. On restart the tests
+compare windows, processed IDs, late events, dead letters and checkpoints
+with an uninterrupted replay, ignoring experiment names and wall-clock
+audit times. The recovery fixture also checks arithmetic with simulator
+labels. The independent Pandas verifier ignores those labels.
+
 ## Optional local Python setup (PowerShell)
 
 From the project directory with Python 3.12 installed, run
@@ -379,9 +408,21 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -c "import streaming_pipeline"
 ```
 
-## Layout
+## Known limitations
 
-- `src/streaming_pipeline/` contains the Python package.
-- `tests/unit/` and `tests/integration/` separate isolated tests from service tests.
-- `data/replays/` holds generated replay files ignored by Git.
-- `docs/` will hold the design document.
+- Single broker, local plaintext listeners and replication factor one provide
+  no broker failover. Use this setup on a trusted development machine.
+- One consumer owns the schema. It keeps closed windows in memory and commits
+  synchronously per record. Throughput varies with storage and scheduling.
+- Each experiment assumes one complete, contiguous replay starting at offset
+  zero and stable partition routing. Recovery depends on the matching database,
+  topic and group. Missing end markers leave the consumer waiting.
+- The verifier checks the simulator's UTF-8 JSONL format. Arbitrary binary
+  Kafka input is covered separately by validation and database tests.
+
+## Repository guide
+
+- [Application](src/streaming_pipeline/) and [schema](db/migrations/001_initial.sql)
+- [Verification and benchmarks](scripts/) and [measured results](docs/benchmark.json)
+- [Unit tests](tests/unit/), [integration tests](tests/integration/) and [CI](.github/workflows/ci.yml)
+- Generated replay files and local credentials stay outside version control.
