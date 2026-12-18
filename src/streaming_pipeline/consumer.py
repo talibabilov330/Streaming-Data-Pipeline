@@ -94,6 +94,8 @@ def main() -> None:
         "allow.auto.create.topics": False, "auto.offset.reset": "error",
     })
     counts = Counter()
+    first_delivery = None
+    elapsed = 0.0
     try:
         with psycopg.connect(autocommit=True, connect_timeout=10) as conn:
             checkpoint = restore(conn, topic)
@@ -103,14 +105,19 @@ def main() -> None:
                 message = client.poll(1)
                 if message is None:
                     continue
+                if first_delivery is None:
+                    first_delivery = time.perf_counter()
                 record = from_message(message)
                 if record.topic != topic or record.partition not in range(PARTITIONS):
                     raise RuntimeError("Unexpected assignment")
                 checkpoint, kind = process(conn, client, checkpoint, record, fail_after)
+                if checkpoint.state.complete:
+                    elapsed = time.perf_counter() - first_delivery
                 counts[kind] += 1
                 if kind == "end" and not checkpoint.state.complete:
                     client.pause([TopicPartition(topic, record.partition)])
-            report("replay_complete", offsets=checkpoint.offsets, counts=counts)
+            report("replay_complete", offsets=checkpoint.offsets, counts=counts,
+                   processing_seconds=elapsed)
     finally:
         client.close()
 

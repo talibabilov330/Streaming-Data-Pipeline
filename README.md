@@ -3,9 +3,9 @@
 Talib Abilov
 M2026200726
 
-This university project will replay temperature readings through Apache Kafka
-(KRaft), aggregate them in Python and store results in PostgreSQL. An independent
-Pandas script will verify the results.
+This university project replays temperature readings through Apache Kafka
+(KRaft), aggregates them in Python and stores results in PostgreSQL. An independent
+Pandas script verifies the results.
 
 Student ID modulo 3 is 0. Each sensor uses 30-second tumbling windows in UTC
 event time with 10 seconds of allowed lateness.
@@ -223,6 +223,43 @@ docker compose run --rm -e PLAYBACK_SPEED=0 producer publish
 .\.venv\Scripts\python.exe -m pytest tests/unit
 ```
 
+## Independent verification and throughput
+
+After the producer and consumer exit successfully, build the optional tools
+image from the local application image. These commands use Docker only.
+
+```powershell
+docker compose build tools
+docker compose run --rm --no-deps tools python -m scripts.verify
+docker compose run --rm --no-deps tools python -m pytest -p no:cacheprovider -q tests/unit
+```
+
+The verifier reads `data/replays/replay.jsonl` in arrival order and queries
+the matching database in a read-only transaction. Use one isolated replay
+starting at offset zero with no records after each partition's end marker.
+The verifier reconstructs the control header from the envelope and ignores
+fault labels. It checks routing, UUIDs, validity, duplicates, partition time
+and late arrivals independently, then groups accepted values with Pandas.
+It reports both summaries and up to 20 mismatch examples. Exit status 0
+means a match. Differences return 1. Window counts and decimal sums must
+match exactly. Averages allow 1e-14 °C for division rounding.
+
+Median consumer throughput was **186.18 data messages/s** for 600 messages
+and **176.33 data messages/s** for 10,000 messages. These rates include malformed and late data messages. The consumer
+timer runs from first delivery through the final marker commit, with the
+backlog already published. All six trials matched the verifier and ended
+with zero lag. See [measurements](docs/measurements.md) for individual
+timings, environment, limitations and isolated reproduction instructions.
+The [machine-readable results](docs/benchmark.json) include replay hashes.
+
+```powershell
+docker compose run --rm --no-deps tools python -m scripts.benchmark --sizes 600 10000 --runs 3 --seed 42
+```
+
+Each trial creates a new topic, group and schema. Use the disposable project
+in the measurements guide to keep the test resources separate.
+
+
 ## Event validation and dead letters
 
 `kafka_records.from_message` preserves the topic, partition, offset, key,
@@ -254,7 +291,7 @@ offset commit.
 
 ### Integration and crash tests (PowerShell)
 
-Run `python -m pytest tests/unit` with local dev dependencies. For live
+Run `python -m pytest tests/unit` with local dev and verify dependencies. For live
 checks use a disposable Compose project with default simulation settings
 and unused ports. The following starts an independent broker and database
 and writes under the ignored replay directory. Run these commands together
@@ -269,12 +306,8 @@ $env:PLAYBACK_SPEED = "0"
 docker compose up -d --build
 docker compose wait producer consumer
 docker compose ps -a
-docker run --rm --network "$($env:COMPOSE_PROJECT_NAME)_default" `
-  --env-file .env -e CHECK_REPLAY=1 -e CHECK_RECOVERY=1 -e PGHOST=postgres `
-  -e PYTHONPATH=/app/src:/tmp/deps -v "${PWD}/src:/app/src:ro" `
-  -v "${PWD}/tests:/app/tests:ro" -v "${PWD}/db:/app/db:ro" `
-  -v "${PWD}/data/replays/$($env:COMPOSE_PROJECT_NAME):/app/data/replays:ro" `
-  streaming-pipeline:local sh -c 'export PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB PGPASSWORD=$POSTGRES_PASSWORD; python -m pip install --no-cache-dir -q --target /tmp/deps pytest==8.4.2 && python -m pytest -p no:cacheprovider -q -s --tb=short tests'
+docker compose build tools
+docker compose run --rm --no-deps -e CHECK_REPLAY=1 -e CHECK_RECOVERY=1 tools python -m pytest -p no:cacheprovider -q -s --tb=short tests
 docker compose stop
 ```
 
@@ -287,8 +320,8 @@ Tests set it to accepted, late, invalid, end or final to exit with code 86
 after PostgreSQL commits and before Kafka commits. On restart the tests
 compare windows, processed IDs, late events, dead letters and checkpoints
 with an uninterrupted replay, ignoring experiment names and wall-clock
-audit times. The arithmetic check uses default fixture labels. Independent
-Pandas verification is planned separately.
+audit times. The recovery fixture also checks arithmetic with simulator
+labels. The independent Pandas verifier ignores those labels.
 
 
 ## Event-time windows

@@ -1,0 +1,316 @@
+{
+  "started_utc": "2026-12-18T21:02:30.657586+00:00",
+  "seed": 42,
+  "python": "3.12.16",
+  "pandas": "2.3.3",
+  "psycopg": "3.3.10",
+  "postgres": "17.12",
+  "confluent_kafka": "2.16.2",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+  "runs": [
+    {
+      "trial": 1,
+      "experiment": "bench_5842bf91d09d4528abe735ea526115f3",
+      "data_messages": 600,
+      "valid_events": 594,
+      "consumer_seconds": 3.9178999129999283,
+      "data_per_second": 153.14326892556608,
+      "valid_per_second": 151.61183623631044,
+      "publish_to_exit_seconds": 5.249462565000158,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "postgres": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "6378621bd563daa07cfd38b6fa5dbfd50bf522f5635fc196323061376ea98f15"
+    },
+    {
+      "trial": 2,
+      "experiment": "bench_5b77cda78d734098bbf246f9367ac52e",
+      "data_messages": 600,
+      "valid_events": 594,
+      "consumer_seconds": 2.5394343000002664,
+      "data_per_second": 236.27309436591332,
+      "valid_per_second": 233.9103634222542,
+      "publish_to_exit_seconds": 3.672880563000035,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "postgres": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "6378621bd563daa07cfd38b6fa5dbfd50bf522f5635fc196323061376ea98f15"
+    },
+    {
+      "trial": 3,
+      "experiment": "bench_7e3ce7a869ee437b8aad1ec060b587a6",
+      "data_messages": 600,
+      "valid_events": 594,
+      "consumer_seconds": 3.2227206570000817,
+      "data_per_second": 186.1780972845841,
+      "valid_per_second": 184.31631631173826,
+      "publish_to_exit_seconds": 4.2284334910000325,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "postgres": {
+          "data_messages": 600,
+          "valid_unique": 594,
+          "accepted": 579,
+          "late": 15,
+          "dead_letters": 6,
+          "finalized": 120,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "11904.35"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "6378621bd563daa07cfd38b6fa5dbfd50bf522f5635fc196323061376ea98f15"
+    },
+    {
+      "trial": 1,
+      "experiment": "bench_bbda5a5685a141c4a0009916d5db6e7f",
+      "data_messages": 10000,
+      "valid_events": 9900,
+      "consumer_seconds": 56.71109238700001,
+      "data_per_second": 176.33234662029398,
+      "valid_per_second": 174.56902315409104,
+      "publish_to_exit_seconds": 58.16848565999999,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "postgres": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "4cebffd3cfd077c7c1ebf9bb547b1f4eb72a473a48deee78901c4864da9ad8c8"
+    },
+    {
+      "trial": 2,
+      "experiment": "bench_862af8d6c3b44b8381542ca5d2108e19",
+      "data_messages": 10000,
+      "valid_events": 9900,
+      "consumer_seconds": 64.11044386499998,
+      "data_per_second": 155.9808261670659,
+      "valid_per_second": 154.42101790539527,
+      "publish_to_exit_seconds": 65.49870745600037,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "postgres": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "4cebffd3cfd077c7c1ebf9bb547b1f4eb72a473a48deee78901c4864da9ad8c8"
+    },
+    {
+      "trial": 3,
+      "experiment": "bench_6df40c82cc8b4feba749ec985ac6f8b1",
+      "data_messages": 10000,
+      "valid_events": 9900,
+      "consumer_seconds": 47.48420034599985,
+      "data_per_second": 210.59636525694208,
+      "valid_per_second": 208.49040160437266,
+      "publish_to_exit_seconds": 48.50468971600003,
+      "lag": [
+        0,
+        0,
+        0
+      ],
+      "verification": {
+        "expected": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "postgres": {
+          "data_messages": 10000,
+          "valid_unique": 9900,
+          "accepted": 9650,
+          "late": 250,
+          "dead_letters": 100,
+          "finalized": 2004,
+          "open": 0,
+          "completed": [
+            0,
+            1,
+            2
+          ],
+          "temperature_sum": "195071.49"
+        },
+        "mismatch_count": 0,
+        "examples": []
+      },
+      "replay_sha256": "4cebffd3cfd077c7c1ebf9bb547b1f4eb72a473a48deee78901c4864da9ad8c8"
+    }
+  ],
+  "median_data_per_second": {
+    "600": 186.1780972845841,
+    "10000": 176.33234662029398
+  }
+}
