@@ -4,6 +4,7 @@ services:
     ports:
       - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
     environment:
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
@@ -55,6 +56,29 @@ services:
     volumes:
       - ./db/migrations:/migrations:ro
     command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/001_initial.sql"]
+
+  producer:
+    build: .
+    image: streaming-pipeline:local
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "streaming_pipeline"]
+    command: ["run"]
+    restart: "no"
+    volumes:
+      - ./data/replays:/app/data/replays
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-temperature-readings}
+      SENSOR_COUNT: ${SENSOR_COUNT:-6}
+      EVENT_COUNT: ${EVENT_COUNT:-600}
+      START_TIME: ${START_TIME:-2026-01-01T00:00:00Z}
+      EVENT_INTERVAL_SECONDS: ${EVENT_INTERVAL_SECONDS:-1}
+      RANDOM_SEED: ${RANDOM_SEED:-42}
+      LATE_EVENT_RATE: ${LATE_EVENT_RATE:-0.05}
+      MALFORMED_EVENT_RATE: ${MALFORMED_EVENT_RATE:-0.01}
+      PLAYBACK_SPEED: ${PLAYBACK_SPEED:-1}
 
 volumes:
   postgres_data:
