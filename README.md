@@ -215,6 +215,51 @@ partition with the file. It tests duplicate inserts and binary payloads
 in a session-local copy of dead_letters and verifies rollback. It does
 not launch the producer, change production offsets or clear existing data.
 
+## Event-time windows
+
+`src/streaming_pipeline/windowing.py` assigns each validated reading to a
+30-second tumbling window using its UTC event time. Boundaries are multiples
+of 30 seconds from the Unix epoch. Each interval includes its start and
+excludes its end. A reading at 12:00:30Z belongs to [12:00:30Z, 12:01:00Z).
+
+Each sensor and window has a count, decimal temperature sum and closed flag.
+The average is sum divided by count. Updates never reuse a rounded average.
+The stable sensor routing keeps all updates for a sensor on one partition.
+
+Each partition tracks its own maximum valid event time. Its watermark is
+that maximum minus 10 seconds. A faster partition cannot close windows on
+a slower one. Invalid messages leave both values unchanged. A window closes
+when its end is at or before the watermark, even if this is the first
+reading seen for that window. Closed aggregates stay unchanged. A rejected
+reading returns a separate LateEvent with the event, partition, interval
+and rejection watermark.
+
+For example, on partition 0 a maximum of 12:00:39Z gives a watermark of
+12:00:29Z. A delayed reading for 12:00:04Z still counts because its window
+ends at 12:00:30Z. When the maximum reaches 12:00:40Z, the watermark equals
+that end and the window closes. A subsequent reading for 12:00:29Z is late.
+
+A valid ReplayEnd closes all remaining windows on its own partition without
+changing event time. Empty partitions also require a marker. Repeated markers
+have no effect. Further valid readings there return the protocol error
+`partition_complete` without changing state. Invalid messages retain their
+validation errors. All three partitions must finish before replay completion.
+Use one isolated topic and fresh state per experiment.
+
+`apply_record` returns a candidate immutable ReplayState and an outcome.
+PartitionState holds the maximum timestamp, watermark, open and closed
+aggregates and completion flag. A caller can reconstruct a snapshot from
+these fields. The future transactional consumer must check event uniqueness
+before applying a reading and adopt the candidate only after database commit.
+This in-memory implementation retains finalized windows for the whole replay.
+
+With the default replay file in place, run the offline checks from the
+project root using the development environment. These checks need no broker
+or database. The replay test skips when the generated file is absent.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -s tests/unit tests/integration/test_window_replay.py
+```
 ## Optional local Python setup (PowerShell)
 
 From the project directory with Python 3.12 installed, run
