@@ -67,7 +67,7 @@ services:
     command: ["run"]
     restart: "no"
     volumes:
-      - ./data/replays:/app/data/replays
+      - ${REPLAY_HOST_DIR:-./data/replays}:/app/data/replays
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: ${KAFKA_TOPIC:-temperature-readings}
@@ -79,6 +79,29 @@ services:
       LATE_EVENT_RATE: ${LATE_EVENT_RATE:-0.05}
       MALFORMED_EVENT_RATE: ${MALFORMED_EVENT_RATE:-0.01}
       PLAYBACK_SPEED: ${PLAYBACK_SPEED:-1}
+
+  consumer:
+    image: streaming-pipeline:local
+    pull_policy: never
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      producer:
+        condition: service_started
+    command: ["python", "-m", "streaming_pipeline.consumer"]
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-temperature-readings}
+      KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-temperature-processor}
 
 volumes:
   postgres_data:

@@ -48,6 +48,14 @@ def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return fields
 
 
+def sensor_partition(sensor: str) -> int:
+    # Compute modulo without parsing an arbitrarily long integer.
+    remainder = 0
+    for digit in sensor[7:]:
+        remainder = (10 * remainder + int(digit)) % PARTITIONS
+    return (remainder - 1) % PARTITIONS
+
+
 def classify(record: RawRecord) -> Result:
     marker = ValidationError("invalid_marker", "Expected one replay-end=1 header, null key and exact end object")
     flagged = any(name == "replay-end" for name, _ in record.headers)
@@ -103,10 +111,6 @@ def classify(record: RawRecord) -> Result:
         return ValidationError("invalid_temperature", "Expected a finite numeric temperature")
     if record.key != sensor.encode():
         return ValidationError("key_mismatch", "Kafka key must equal sensor_id bytes")
-    # Compute modulo without parsing an arbitrarily long integer.
-    remainder = 0
-    for digit in sensor[7:]:
-        remainder = (10 * remainder + int(digit)) % PARTITIONS
-    if record.partition != (remainder - 1) % PARTITIONS:
+    if record.partition != sensor_partition(sensor):
         return ValidationError("wrong_partition", "Partition does not match sensor_id")
     return Event(UUID(identifier), instant, sensor, float(value))
