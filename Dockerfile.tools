@@ -1,0 +1,4 @@
+FROM streaming-pipeline:local
+USER root
+RUN python -m pip install --no-cache-dir --timeout 120 pandas==2.3.3 numpy==2.3.5 pytest==8.4.2
+USER 10001
